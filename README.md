@@ -1,0 +1,235 @@
+# Neo4j E-Commerce Recommendation System
+
+FastAPI + Async Neo4j e-commerce recommendation service.
+
+This project is a small graph-based recommendation API. It records user-product interactions in Neo4j and generates recommendations using co-purchase patterns and collaborative filtering.
+
+## Architecture
+
+- **FastAPI** provides the REST API.
+- **Neo4j 5 Community** stores users, products, orders, categories, brands, and their relationships.
+- **Async Neo4j driver** executes Cypher queries.
+- **Pydantic** validates API input and response data.
+- **Docker Compose** runs Neo4j and the API locally.
+- **Pytest** and **Ruff** provide testing and linting.
+
+```text
+Client
+  |
+  v
+FastAPI routes
+  |
+  v
+RecommendationService
+  |
+  v
+Async Neo4j driver
+  |
+  v
+Neo4j graph database
+```
+
+### Main Components
+
+- `app/main.py` creates the FastAPI application and manages the Neo4j connection lifecycle.
+- `app/api/routes.py` defines the REST endpoints.
+- `app/services/recommender.py` contains interaction recording and recommendation queries.
+- `app/db/neo4j.py` creates and manages the async Neo4j driver.
+- `app/schemas/recommendations.py` defines Pydantic request and response models.
+- `app/core/config.py` loads Neo4j and application settings from environment variables.
+- `cypher/001_constraints_and_indexes.cypher` creates Neo4j constraints and indexes.
+- `cypher/002_seed_sample_data.cypher` inserts example users, products, orders, categories, and brands.
+
+## Graph Model
+
+The Neo4j database uses these main entities:
+
+- `User`
+- `Product`
+- `Order`
+- `Category`
+- `Brand`
+
+Important relationships include:
+
+```text
+(User)-[:VIEWED]->(Product)
+(User)-[:ADDED_TO_CART]->(Product)
+(User)-[:PURCHASED]->(Product)
+(User)-[:PLACED]->(Order)
+(Order)-[:CONTAINS]->(Product)
+(Product)-[:IN_CATEGORY]->(Category)
+(Product)-[:BY_BRAND]->(Brand)
+```
+
+User IDs, product IDs, order IDs, category names, and brand names are uniquely constrained. A product index also covers `in_stock` and `price`.
+
+## API Endpoints
+
+All endpoints are prefixed with `/v1`.
+
+### Health Check
+
+```http
+GET /v1/health
+```
+
+Response:
+
+```json
+{"status": "ok"}
+```
+
+### Record an Interaction
+
+```http
+POST /v1/interactions
+```
+
+Example body:
+
+```json
+{
+  "user_id": "USR-1",
+  "product_id": "SKU-101",
+  "event_type": "PURCHASED",
+  "order_id": "ORD-99"
+}
+```
+
+Supported event types:
+
+- `VIEWED`
+- `ADDED_TO_CART`
+- `PURCHASED`
+
+The service creates or reuses the user and product nodes. Repeated interactions increment the relationship `count` and update `last_seen`.
+
+If `order_id` is supplied, the service also creates or updates:
+
+```text
+(User)-[:PLACED]->(Order)-[:CONTAINS]->(Product)
+```
+
+### Frequently Bought Together
+
+```http
+GET /v1/recommendations/co-purchase/{product_id}?limit=10
+```
+
+This strategy:
+
+1. Finds orders containing the target product.
+2. Finds other products in those orders.
+3. Counts how many distinct orders contain the pair.
+4. Orders matches by co-purchase count.
+5. Returns only products that are currently in stock.
+
+The response includes the target ID, strategy name, product details, score, and recommendation reason.
+
+### Recommendations for a User
+
+```http
+GET /v1/recommendations/user/{user_id}?limit=10
+```
+
+This collaborative-filtering strategy:
+
+1. Finds products viewed or purchased by the target user.
+2. Finds other users who interacted with those products.
+3. Finds products viewed or purchased by those similar users.
+4. Excludes products already purchased by the target user.
+5. Scores purchases as `3` and cart additions as `1`.
+6. Returns the highest-scoring in-stock products.
+
+## Quick Start
+
+```bash
+cp .env.example .env
+docker compose up -d neo4j
+docker exec -i ecom-recsys-neo4j cypher-shell -u neo4j -p change_me_strong_password \
+  < cypher/001_constraints_and_indexes.cypher
+docker exec -i ecom-recsys-neo4j cypher-shell -u neo4j -p change_me_strong_password \
+  < cypher/002_seed_sample_data.cypher
+pytest -q
+```
+
+Replace `change_me_strong_password` if the password in `.env` or `docker-compose.yml` has changed.
+
+### Run the API Locally
+
+Install the package and development dependencies:
+
+```bash
+pip install -e ".[dev]"
+uvicorn app.main:app --reload
+```
+
+The API will be available at `http://localhost:8000`. Interactive API documentation is available at `http://localhost:8000/docs`.
+
+### Run with Docker Compose
+
+```bash
+docker compose up --build
+```
+
+Docker Compose exposes:
+
+- Neo4j HTTP: `7474`
+- Neo4j Bolt: `7687`
+- API: `8000`
+
+Neo4j data and logs are stored in persistent Docker volumes.
+
+## Configuration
+
+The application reads settings from `.env`. The available variables are documented in `.env.example`:
+
+```text
+APP_ENV=development
+NEO4J_URI=bolt://localhost:7687
+NEO4J_USER=neo4j
+NEO4J_PASSWORD=change_me_strong_password
+NEO4J_DATABASE=neo4j
+DEFAULT_REC_LIMIT=10
+```
+
+When running the API in Docker Compose, Neo4j must use the URI `bolt://neo4j:7687`, not `bolt://localhost:7687`.
+
+## Neo4j Lifecycle
+
+When FastAPI starts:
+
+1. The lifespan handler creates the async Neo4j driver.
+2. It verifies database connectivity.
+3. API requests receive the shared driver through FastAPI dependency injection.
+4. The driver closes when the application shuts down.
+
+## Testing and CI
+
+The test suite currently verifies:
+
+- Pydantic interaction event validation.
+- The health endpoint without starting a Neo4j-backed application lifespan.
+
+Run tests and linting with:
+
+```bash
+pytest -q
+ruff check .
+```
+
+GitHub Actions runs both checks on Python 3.12 for pushes to `main` and pull requests.
+
+## Current Scope
+
+This project is a compact graph-based recommendation prototype. It does not yet include:
+
+- Authentication or authorization
+- A frontend application
+- Recommendation caching or persistence
+- An automated interaction ingestion pipeline
+- Full integration tests against Neo4j
+- Pagination beyond the `limit` query parameter
+- Monitoring or recommendation quality metrics
+- A fallback strategy for users with no interaction history
