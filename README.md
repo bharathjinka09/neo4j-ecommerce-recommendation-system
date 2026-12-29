@@ -192,7 +192,7 @@ Example output:
 
 ![Example English question and Neo4j results](image.png)
 
-![Example English question and Neo4j results](image1.png)
+![English question and Neo4j results](image1.png)
 
 Set `OLLAMA_HOST` and `OLLAMA_MODEL` in `.env` to use a different local Ollama
 endpoint or model. The script prints the generated Cypher and up to 100 result rows.
