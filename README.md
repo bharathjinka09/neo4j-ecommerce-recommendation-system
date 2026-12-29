@@ -197,6 +197,18 @@ endpoint or model. The script prints the generated Cypher and up to 100 result r
 Ollama must be running, and Neo4j must be reachable using the configured connection
 settings.
 
+Example questions:
+
+```powershell
+python ask_neo4j.py "Show in-stock products that cost less than $50"
+python ask_neo4j.py "Which brands make products in the Audio category?"
+python ask_neo4j.py "Which users viewed product SKU-101?"
+python ask_neo4j.py "Which products were purchased with SKU-101?"
+python ask_neo4j.py "Which orders contain SKU-101?"
+python ask_neo4j.py "What products did user USR-1 purchase?"
+python ask_neo4j.py "Show the most expensive products"
+```
+
 ### Run with Docker Compose
 
 ```bash
