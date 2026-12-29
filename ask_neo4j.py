@@ -51,10 +51,62 @@ def extract_cypher(response: str) -> str:
         flags=re.IGNORECASE | re.DOTALL,
     )
     if len(fenced_queries) > 1:
-        raise ValueError("Ollama response must contain at most one fenced Cypher query.")
+        raise ValueError("The model response must contain at most one fenced Cypher query.")
     if fenced_queries:
         return fenced_queries[0].strip()
     return response.strip()
+
+
+def build_request(provider: str, prompt: str) -> tuple[Request, object]:
+    if provider not in {"ollama", "openai", "gemini", "claude"}:
+        raise RuntimeError("LLM_PROVIDER must be one of: ollama, openai, gemini, claude.")
+    model = settings.llm_model or (settings.ollama_model if provider == "ollama" else "")
+    if provider != "ollama" and not (model and settings.llm_api_key):
+        raise RuntimeError("LLM_MODEL and LLM_API_KEY must be set in .env for this provider.")
+    json_headers = {"Content-Type": "application/json"}
+    messages = [{"role": "user", "content": prompt}]
+
+    if provider == "ollama":
+        url = f"{settings.ollama_host.rstrip('/')}/api/chat"
+        body = {"model": model, "messages": messages, "stream": False}
+        headers = json_headers
+        parse = lambda r: r["message"]["content"]
+    elif provider == "openai":
+        url = "https://api.openai.com/v1/chat/completions"
+        body = {"model": model, "messages": messages}
+        headers = {**json_headers, "Authorization": f"Bearer {settings.llm_api_key}"}
+        parse = lambda r: r["choices"][0]["message"]["content"]
+    elif provider == "claude":
+        url = "https://api.anthropic.com/v1/messages"
+        body = {"model": model, "max_tokens": 1024, "messages": messages}
+        headers = {**json_headers, "x-api-key": settings.llm_api_key, "anthropic-version": "2023-06-01"}
+        parse = lambda r: r["content"][0]["text"]
+    elif provider == "gemini":
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        body = {"contents": [{"parts": [{"text": prompt}]}]}
+        headers = {**json_headers, "x-goog-api-key": settings.llm_api_key}
+        parse = lambda r: r["candidates"][0]["content"]["parts"][0]["text"]
+    else:
+        raise RuntimeError("LLM_PROVIDER must be one of: ollama, openai, gemini, claude.")
+    return Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"), parse
+
+
+def chat(prompt: str) -> str:
+    provider = settings.llm_provider.strip().lower()
+    request, parse = build_request(provider, prompt)
+    try:
+        with urlopen(request, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        raise RuntimeError(f"{provider} returned HTTP {exc.code}. Check the model name and API key.") from exc
+    except URLError as exc:
+        raise RuntimeError(f"Could not connect to {provider}.") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"{provider} returned an invalid response.") from exc
+    try:
+        return parse(result).strip()
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise RuntimeError(f"{provider} response did not contain any text.") from exc
 
 
 def generate_cypher(question: str) -> str:
@@ -75,33 +127,7 @@ Question: Which orders contain product P1 and who placed them?
 Cypher: MATCH (u:User)-[:PLACED]->(o:Order)-[:CONTAINS]->(p:Product {{product_id: 'P1'}}) RETURN o.order_id, u.user_id LIMIT 25
 
 User question: {question}"""
-    payload = json.dumps({
-        "model": settings.ollama_model,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": False,
-    }).encode("utf-8")
-    request = Request(
-        f"{settings.ollama_host.rstrip('/')}/api/chat",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=120) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"Ollama returned HTTP {exc.code}. Is the configured model available?") from exc
-    except URLError as exc:
-        raise RuntimeError(f"Could not connect to Ollama at {settings.ollama_host}.") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError("Ollama returned an invalid response.") from exc
-
-    try:
-        query = result["message"]["content"].strip()
-    except (KeyError, TypeError) as exc:
-        raise RuntimeError("Ollama response did not contain generated Cypher.") from exc
-
-    query = extract_cypher(query)
+    query = extract_cypher(chat(prompt))
     validate_cypher(query)
     return query
 
@@ -126,22 +152,9 @@ Do not use JSON, code, or Cypher. Be concise, and mention every item when there 
 
 Question: {question}
 Data: {json.dumps(rows, default=str)}"""
-    payload = json.dumps({
-        "model": settings.ollama_model,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": False,
-    }).encode("utf-8")
-    request = Request(
-        f"{settings.ollama_host.rstrip('/')}/api/chat",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urlopen(request, timeout=120) as response:
-            result = json.loads(response.read().decode("utf-8"))
-        answer = result["message"]["content"].strip()
-    except (HTTPError, URLError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+        answer = chat(prompt)
+    except RuntimeError:
         return fallback_answer(rows)
     return answer or fallback_answer(rows)
 
@@ -163,7 +176,7 @@ def ask_neo4j(question: str) -> tuple[str, list[dict[str, object]], bool]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Ask the Neo4j ecommerce graph a question in English using local Ollama."
+        description="Ask the Neo4j ecommerce graph a question in English using a configurable LLM (Ollama, OpenAI, Gemini or Claude)."
     )
     parser.add_argument("question", nargs="?", help="Question to ask in plain English")
     args = parser.parse_args()
@@ -172,7 +185,7 @@ def main() -> None:
         parser.error("A question is required.")
 
     try:
-        query, rows, truncated = ask_neo4j(question)
+        _query, rows, truncated = ask_neo4j(question)
     except (RuntimeError, ValueError, Neo4jError, OSError) as exc:
         parser.exit(1, f"Error: {exc}\n")
 

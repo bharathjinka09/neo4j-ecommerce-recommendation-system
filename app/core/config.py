@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     neo4j_database: str = "neo4j"
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
+    llm_provider: str = "ollama"
+    llm_model: str = ""
+    llm_api_key: str = ""
     default_rec_limit: int = 10
 
 

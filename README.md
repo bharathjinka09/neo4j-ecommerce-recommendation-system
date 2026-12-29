@@ -199,9 +199,49 @@ Example output:
 ![Explained results for the English question and Neo4j results](image3.png)
 
 Set `OLLAMA_HOST` and `OLLAMA_MODEL` in `.env` to use a different local Ollama
-endpoint or model. The script prints the generated Cypher and up to 100 result rows.
-Ollama must be running, and Neo4j must be reachable using the configured connection
-settings.
+endpoint or model. The script prints a plain-English answer to your question. With the
+default Ollama provider, Ollama must be running, and Neo4j must be reachable using the
+configured connection settings.
+
+#### Use OpenAI, Gemini or Claude instead of Ollama
+
+The CLI uses Ollama by default. To switch to a hosted model, edit `.env`; no code
+changes or extra packages are needed.
+
+1. Create an API key with your provider:
+   - OpenAI: <https://platform.openai.com/api-keys>
+   - Gemini: <https://aistudio.google.com/apikey>
+   - Claude: <https://console.anthropic.com/settings/keys>
+2. Open `.env` (copy `.env.example` first if it does not exist) and set the three
+   variables for your provider:
+
+   | Provider | `LLM_PROVIDER` | `LLM_MODEL` (example, use any model your account can access) |
+   | -------- | -------------- | ------------------------------------------------------------ |
+   | OpenAI   | `openai`       | `gpt-4o-mini`                                                |
+   | Gemini   | `gemini`       | `gemini-2.0-flash`                                           |
+   | Claude   | `claude`       | `claude-3-5-haiku-latest`                                    |
+
+   ```text
+   LLM_PROVIDER=openai
+   LLM_MODEL=gpt-4o-mini
+   LLM_API_KEY=your_api_key_here
+   ```
+
+3. Run the CLI as usual:
+
+   ```bash
+   python ask_neo4j.py "Which products are in the Audio category?"
+   ```
+
+4. To go back to Ollama, set `LLM_PROVIDER=ollama` (or remove the `LLM_*` lines). In
+   that case `OLLAMA_MODEL` is used unless `LLM_MODEL` is set.
+
+Notes:
+
+- `LLM_API_KEY` is a secret. Keep `.env` out of version control and never commit it.
+- Hosted providers receive your question and, to write the answer, the query result rows.
+  Use Ollama if that data must stay on your machine.
+- If you see "returned HTTP 401/404", check the API key and model name.
 
 Example questions:
 
@@ -243,6 +283,9 @@ NEO4J_PASSWORD=change_me_strong_password
 NEO4J_DATABASE=neo4j
 OLLAMA_HOST=http://localhost:11434
 OLLAMA_MODEL=llama3.1
+LLM_PROVIDER=ollama
+LLM_MODEL=
+LLM_API_KEY=
 DEFAULT_REC_LIMIT=10
 ```
 
