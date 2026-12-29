@@ -211,6 +211,8 @@ python ask_neo4j.py "Which products were purchased with SKU-101?"
 python ask_neo4j.py "Which orders contain SKU-101?"
 python ask_neo4j.py "What products did user USR-1 purchase?"
 python ask_neo4j.py "Show the most expensive products"
+python ask_neo4j.py "Which orders contain SKU-101 and who ordered it?"
+python ask_neo4j.py "who placed ORD-1"
 ```
 
 ### Run with Docker Compose

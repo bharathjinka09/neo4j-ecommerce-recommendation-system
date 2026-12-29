@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -9,6 +10,7 @@ from neo4j.exceptions import Neo4jError
 
 from app.core.config import settings
 
+logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)
 MAX_RESULTS = 100
 SCHEMA = """
 Nodes and properties:
@@ -61,9 +63,16 @@ Use only the graph schema below. Do not invent labels, relationships, or propert
 The query must start with MATCH or OPTIONAL MATCH, must return useful fields, and should
 include LIMIT 25 unless the user asks for fewer results. Never use CALL, procedures,
 comments, multiple statements, or any write or administrative clause. Return only Cypher.
+Follow relationship directions exactly as written in the schema. Products are identified by
+product_id. Who placed an order is found through (User)-[:PLACED]->(Order); who purchased a
+product is (User)-[:PURCHASED]->(Product); orders holding a product are (Order)-[:CONTAINS]->(Product).
 
 Schema:
 {SCHEMA}
+
+Example:
+Question: Which orders contain product P1 and who placed them?
+Cypher: MATCH (u:User)-[:PLACED]->(o:Order)-[:CONTAINS]->(p:Product {{product_id: 'P1'}}) RETURN o.order_id, u.user_id LIMIT 25
 
 User question: {question}"""
     payload = json.dumps({
