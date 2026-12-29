@@ -25,4 +25,6 @@ MERGE (o1)-[:CONTAINS]->(p2)
 MERGE (u2)-[:PURCHASED]->(p1)
 MERGE (u2)-[:PURCHASED]->(p3)
 MERGE (o2)-[:CONTAINS]->(p1)
-MERGE (o2)-[:CONTAINS]->(p3);
+MERGE (o2)-[:CONTAINS]->(p3)
+MERGE (u1)-[:PLACED]->(o1)
+MERGE (u2)-[:PLACED]->(o2);
