@@ -167,6 +167,21 @@ uvicorn app.main:app --reload
 
 The API will be available at `http://localhost:8000`. Interactive API documentation is available at `http://localhost:8000/docs`.
 
+### Ask the Graph in English
+
+The standalone CLI uses a local Ollama model to translate an English question into
+Cypher, then runs the query as a read transaction:
+
+```bash
+ollama pull llama3.1
+python ask_neo4j.py "Which products are in the Audio category?"
+```
+
+Set `OLLAMA_HOST` and `OLLAMA_MODEL` in `.env` to use a different local Ollama
+endpoint or model. The script prints the generated Cypher and up to 100 result rows.
+Ollama must be running, and Neo4j must be reachable using the configured connection
+settings.
+
 ### Run with Docker Compose
 
 ```bash
@@ -191,6 +206,8 @@ NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
 NEO4J_PASSWORD=change_me_strong_password
 NEO4J_DATABASE=neo4j
+OLLAMA_HOST=http://localhost:11434
+OLLAMA_MODEL=llama3.1
 DEFAULT_REC_LIMIT=10
 ```
 

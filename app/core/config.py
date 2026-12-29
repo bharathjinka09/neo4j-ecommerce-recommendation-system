@@ -6,8 +6,10 @@ class Settings(BaseSettings):
     app_env: str = "development"
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str = "neo4j"
-    neo4j_password: str = "change_me_strong_password"
+    neo4j_password: str = "vcheck24@123"
     neo4j_database: str = "neo4j"
+    ollama_host: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1"
     default_rec_limit: int = 10
 
 
