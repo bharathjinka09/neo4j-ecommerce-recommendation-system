@@ -64,6 +64,8 @@ Important relationships include:
 
 User IDs, product IDs, order IDs, category names, and brand names are uniquely constrained. A product index also covers `in_stock` and `price`.
 
+![Neo4j ecommerce graph visualization](visualisation.svg)
+
 ## API Endpoints
 
 All endpoints are prefixed with `/v1`.
@@ -155,6 +157,15 @@ pytest -q
 ```
 
 Replace `change_me_strong_password` if the password in `.env` or `docker-compose.yml` has changed.
+
+On Windows PowerShell, initialize the database with:
+
+```powershell
+Get-Content -Raw -Encoding UTF8 .\cypher\001_constraints_and_indexes.cypher | docker exec -i ecom-recsys-neo4j cypher-shell -u neo4j -p your-password
+Get-Content -Raw -Encoding UTF8 .\cypher\002_seed_sample_data.cypher | docker exec -i ecom-recsys-neo4j cypher-shell -u neo4j -p your-password
+```
+
+Replace `your-password` with the Neo4j password configured for the container.
 
 ### Run the API Locally
 
