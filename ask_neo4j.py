@@ -42,6 +42,19 @@ def validate_cypher(query: str) -> None:
         raise ValueError("Generated Cypher contains a disallowed write or administrative clause.")
 
 
+def extract_cypher(response: str) -> str:
+    fenced_queries = re.findall(
+        r"```(?:cypher)?\s*(.*?)```",
+        response,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if len(fenced_queries) > 1:
+        raise ValueError("Ollama response must contain at most one fenced Cypher query.")
+    if fenced_queries:
+        return fenced_queries[0].strip()
+    return response.strip()
+
+
 def generate_cypher(question: str) -> str:
     prompt = f"""Convert the user's question into exactly one read-only Neo4j Cypher query.
 Use only the graph schema below. Do not invent labels, relationships, or properties.
@@ -79,10 +92,49 @@ User question: {question}"""
     except (KeyError, TypeError) as exc:
         raise RuntimeError("Ollama response did not contain generated Cypher.") from exc
 
-    if query.startswith("```"):
-        query = re.sub(r"\A```(?:cypher)?\s*|\s*```\Z", "", query, flags=re.IGNORECASE).strip()
+    query = extract_cypher(query)
     validate_cypher(query)
     return query
+
+
+def describe_row(row: dict[str, object]) -> str:
+    return ", ".join(f"{key.replace('_', ' ')}: {value}" for key, value in row.items())
+
+
+def fallback_answer(rows: list[dict[str, object]]) -> str:
+    if not rows:
+        return "No matching results were found."
+    lines = [f"I found {len(rows)} result{'s' if len(rows) != 1 else ''}:"]
+    lines += [f"{i}. {describe_row(row)}" for i, row in enumerate(rows, 1)]
+    return "\n".join(lines)
+
+
+def explain_results(question: str, rows: list[dict[str, object]]) -> str:
+    if not rows:
+        return "No matching results were found."
+    prompt = f"""Answer the user's question in clear, natural English using only the data below.
+Do not use JSON, code, or Cypher. Be concise, and mention every item when there are few.
+
+Question: {question}
+Data: {json.dumps(rows, default=str)}"""
+    payload = json.dumps({
+        "model": settings.ollama_model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+    }).encode("utf-8")
+    request = Request(
+        f"{settings.ollama_host.rstrip('/')}/api/chat",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        answer = result["message"]["content"].strip()
+    except (HTTPError, URLError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+        return fallback_answer(rows)
+    return answer or fallback_answer(rows)
 
 
 def ask_neo4j(question: str) -> tuple[str, list[dict[str, object]], bool]:
@@ -115,10 +167,7 @@ def main() -> None:
     except (RuntimeError, ValueError, Neo4jError, OSError) as exc:
         parser.exit(1, f"Error: {exc}\n")
 
-    print("Cypher:")
-    print(query)
-    print(f"\nResults ({len(rows)} rows):")
-    print(json.dumps(rows, indent=2, default=str))
+    print(explain_results(question, rows))
     if truncated:
         print(f"\nShowing the first {MAX_RESULTS} results.")
 
